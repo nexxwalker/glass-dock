@@ -1,0 +1,111 @@
+name: Windows runtime check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate icons
+        run: |
+          python -m pip install --quiet pillow
+          python build/make_icon.py
+
+      - name: Build Glass-Dock-Setup.exe
+        run: npm run dist
+
+      - name: Install, run, and check taskbar and controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Resolve-Path 'dist\Glass-Dock-Setup.exe').Path
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Glass Dock'
+          $app = Join-Path $dir 'Glass Dock.exe'
+
+          $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup failed with code $($p.ExitCode)" }
+          if (-not (Test-Path -LiteralPath $app)) { throw 'Glass Dock.exe was not installed.' }
+          Write-Host 'Setup installed Glass Dock silently.'
+
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class GDRuntimeCheck {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+              [DllImport("user32.dll")]
+              public static extern bool IsWindowVisible(IntPtr hWnd);
+          }
+          "@
+
+          $taskbar = [GDRuntimeCheck]::FindWindow('Shell_TrayWnd', $null)
+          $visibleBefore = [GDRuntimeCheck]::IsWindowVisible($taskbar)
+          Write-Host "Taskbar visible before launch: $visibleBefore"
+          if (-not $visibleBefore) { throw 'Taskbar was not visible before launch.' }
+
+          $proc = Start-Process -FilePath $app -ArgumentList '--remote-debugging-port=9222' -PassThru
+          Write-Host "Glass Dock started, PID $($proc.Id)"
+
+          $deadline = (Get-Date).AddSeconds(30)
+          do {
+            Start-Sleep -Milliseconds 500
+            $taskbar = [GDRuntimeCheck]::FindWindow('Shell_TrayWnd', $null)
+            $visible = [GDRuntimeCheck]::IsWindowVisible($taskbar)
+          } while ($visible -and (Get-Date) -lt $deadline)
+          Write-Host "Taskbar visible while Glass Dock runs: $visible"
+          if ($visible) { throw 'Taskbar is still visible while Glass Dock runs.' }
+          Write-Host 'OK: taskbar is hidden while Glass Dock runs.'
+
+          node build/check-runtime.js 9222
+          if ($LASTEXITCODE -ne 0) { throw "Runtime checks failed (exit $LASTEXITCODE)." }
+
+          $deadline = (Get-Date).AddSeconds(20)
+          do {
+            Start-Sleep -Milliseconds 500
+            $running = Get-Process -Name 'Glass Dock' -ErrorAction SilentlyContinue
+          } while ($running -and (Get-Date) -lt $deadline)
+          if ($running) { $running | Stop-Process -Force; throw 'Glass Dock did not exit after Quit.' }
+          Write-Host 'OK: Glass Dock process exited after Quit.'
+
+          $deadline = (Get-Date).AddSeconds(10)
+          do {
+            Start-Sleep -Milliseconds 500
+            $taskbar = [GDRuntimeCheck]::FindWindow('Shell_TrayWnd', $null)
+            $visible = [GDRuntimeCheck]::IsWindowVisible($taskbar)
+          } while (-not $visible -and (Get-Date) -lt $deadline)
+          Write-Host "Taskbar visible after quit: $visible"
+          if (-not $visible) { throw 'Taskbar was not restored after Glass Dock quit.' }
+          Write-Host 'OK: taskbar is visible again after Glass Dock quit.'
+
+      - name: Upload runtime check results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-check
+          path: |
+            runtime-check.json
+            runtime-control-center.png
+          if-no-files-found: warn
