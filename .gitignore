@@ -1,0 +1,7 @@
+node_modules/
+dist/
+package-lock.json
+build/icon.ico
+build/icon.png
+*.log
+.DS_Store

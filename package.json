@@ -1,0 +1,49 @@
+{
+  "name": "glass-dock",
+  "productName": "Glass Dock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Glass Dock: a glass dock and control center for Windows. Desktop shell hides the taskbar and controls Wi-Fi, Bluetooth, volume, brightness and power.",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "node build/make-installer.js"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1",
+    "7zip-bin": "^5.2.0"
+  },
+  "build": {
+    "appId": "app.glassdock.desktop",
+    "productName": "Glass Dock",
+    "copyright": "Glass Dock",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "app.js",
+      "desktop/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "afterPack": "build/afterPack.js",
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "Glass Dock",
+      "signAndEditExecutable": false
+    }
+  }
+}
