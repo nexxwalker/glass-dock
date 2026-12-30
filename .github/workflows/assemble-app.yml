@@ -1,0 +1,26 @@
+name: Assemble app.js
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Join app parts and remove helper files
+        run: |
+          cat .build/app-part-1.txt .build/app-part-2.txt .build/app-part-3.txt > app.js
+          node --check app.js
+          test "$(git hash-object app.js)" = "db753aaa9829a24c0253f50e899fbaa7ea40a12d"
+          git rm -r -q .build .github/workflows/assemble-app.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app.js
+          git commit -m "Add Glass Dock app logic"
+          git push
