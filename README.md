@@ -1,158 +1,56 @@
-<div align="center">
-
-<br>
-
-<img src="docs/logo.png" alt="" width="96">
-
 # Glass Dock
 
-Un dock en verre pour Windows.
+A glass dock and control center for Windows. It is a browser app and also a real Windows desktop app with an installer.
 
-<a href="https://github.com/Nixouuu/glass-dock/releases/latest/download/Glass-Dock-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/2.1-bouton-telecharger-fr-sombre.svg"><img src="docs/2.1-bouton-telecharger-fr-clair.svg" alt="Télécharger pour Windows"></picture></a>
+## Windows installer
 
-<sub>Gratuit · Windows 10 et 11 · Sans compte · Mises à jour en un clic</sub>
+Download [dist/Glass-Dock-Setup.exe](dist/Glass-Dock-Setup.exe) and run it. It is a per-user installer: it needs no administrator rights.
 
-<br>
+- **Install folder:** `%LOCALAPPDATA%\Programs\Glass Dock`
+- **Shortcuts:** Start Menu and Desktop
+- **Installed apps entry:** appears in Windows Settings → Apps as **Glass Dock**, with an uninstaller (`Uninstall Glass Dock.exe`).
+- **Windows roots added by setup:**
+  - `HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\Glass Dock.exe` — run `Glass Dock` from Win+R.
+  - `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Glass Dock` — starts with Windows. The Studio switch **Start with Windows** changes or turns off this value.
+  - `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\app.glassdock.desktop` — Add/Remove Programs entry.
+- **Taskbar:** while Glass Dock runs, the window is a transparent full-screen overlay above your apps, mouse clicks pass through except over the dock and panels, and the Windows taskbar is hidden. It comes back when Glass Dock quits (**Quit Glass Dock** in The Studio, or Ctrl + Shift + Q).
+- **Real controls:** Wi-Fi and Bluetooth adapters, Windows volume and mute (Core Audio), screen brightness (WMI), Lock / Sleep / Restart / Shut down, and screenshots saved to `Pictures\Glass Dock`. Wi-Fi and Bluetooth switching need Glass Dock to run as administrator.
+- **Music:** Dynamic Glass plays real audio through Web Audio. Play, pause, track change, mute and the volume slider all change what you hear.
 
-<a href="https://github.com/Nixouuu/glass-dock/releases/download/linux-v0.1.1-beta/glass-dock-linux-0.1.1-x86_64.tar.gz"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/linux-bouton-fr-sombre.svg"><img src="docs/linux-bouton-fr-clair.svg" alt="Télécharger pour Linux (bêta)"></picture></a>
+Requires Windows 10 or 11, 64-bit. The setup file is not code-signed, so Windows SmartScreen may ask you to confirm before running it.
 
-<sub>Bêta · PC 64 bits · Essayé sur Fedora KDE</sub>
+## Browser version
 
-<br>
+Open [index.html](index.html) directly, or serve the folder (`python3 -m http.server 3000`). The same interface runs as one page:
 
-<a href="https://discord.gg/ZyQV9QTNZ7"><img src="docs/2.1-bouton-discord-fr.svg" alt="Rejoindre le Discord"></a>
+- Dock with magnify, app launcher, calendar, control center and Dynamic Glass player.
+- Capture asks for screen-share permission and downloads a PNG.
+- Power buttons lock, sleep, restart or turn off the Glass Dock page.
+- **Fullscreen** in The Studio hides the browser bar and the Windows taskbar.
 
-<details>
-<summary><sub>Langue : Français</sub></summary>
-<br>
-<sub>Français · <a href="readme/README.en.md">English</a> · <a href="readme/README.es.md">Español</a> · <a href="readme/README.pt-BR.md">Português (BR)</a> · <a href="readme/README.pt-PT.md">Português (PT)</a> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.ru.md">Русский</a> · <a href="readme/README.uk.md">Українська</a> · <a href="readme/README.he.md">עברית</a> · <a href="readme/README.de.md">Deutsch</a> · <a href="readme/README.pl.md">Polski</a> · <a href="readme/README.vi.md">Tiếng Việt</a> · <a href="readme/README.ar.md">العربية</a> · <a href="readme/README.fa.md">فارسی</a> · <a href="readme/README.bn.md">বাংলা</a> · <a href="readme/README.tr.md">Türkçe</a></sub>
-</details>
+A web page cannot change Wi-Fi, Bluetooth, system volume or monitor brightness; use the Windows app for those.
 
-<br>
+## Build the installer yourself
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/2.1-hero-sombre.webp"><img src="docs/2.1-hero-clair.webp" alt="Glass Dock : Le dock et le centre de contrôle" width="100%"></picture>
+Needs Node.js 18+, Python 3 with Pillow (`pip install pillow`), and internet access (to download Electron and NSIS).
 
-### Le dock et le centre de contrôle
+```sh
+npm install
+python build/make_icon.py
+npm run dist
+```
 
-Tes apps épinglées et ouvertes, avec un effet loupe et du vrai verre liquide. Sur un écran, ou sur tous. Au-dessus, le centre de contrôle : Wi-Fi, Bluetooth, son, luminosité. Tu choisis ses boutons.
+The icon files `build/icon.ico` and `build/icon.png` are generated, so they are not stored in the repository. `npm run dist` packages the app for Windows x64 with electron-builder, patches the icon and version strings of `Glass Dock.exe` with `resedit`, then compiles [build/installer.nsi](build/installer.nsi) with NSIS. It works on Linux, macOS and Windows and does not need Wine. The result is `dist/Glass-Dock-Setup.exe`.
 
-<br><br>
+### Automatic Windows test
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/2.1-menus-sombre.webp"><img src="docs/2.1-menus-clair.webp" alt="Glass Dock : Les apps, le calendrier et les notifications" width="100%"></picture>
+[.github/workflows/windows-installer.yml](.github/workflows/windows-installer.yml) runs on every push and pull request. On a Windows runner it installs the npm packages, generates the icons with Python and Pillow, builds `Glass-Dock-Setup.exe`, installs it silently (`/S`), checks the installed files, the three registry roots and both shortcuts, then uninstalls it silently and checks that everything is gone. It also uploads the setup file as a workflow artifact.
 
-### Les apps, le calendrier et les notifications
+Source layout:
 
-La touche Windows montre le dock, sauf dans un jeu en plein écran. Tape un nom et le menu des apps le trouve. Tes apps sont rangées en dossiers, les plus utilisées en premier.
-
-Alt+Espace ouvre la recherche rapide. Si tu veux, les notifications et Alt+Tab passent aussi en verre, à la place de ceux de Windows.
-
-<br><br>
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/2.1-dynamic-glass-sombre.webp"><img src="docs/2.1-dynamic-glass-clair.webp" alt="Glass Dock : Dynamic Glass" width="100%"></picture>
-
-### Dynamic Glass
-
-Ta musique, tes appels Discord, un minuteur, tes fichiers et tes copies, en haut de l'écran.
-
-<br><br>
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/2.1-mondes-sombre.webp"><img src="docs/2.1-mondes-clair.webp" alt="Glass Dock : Les fonds animés" width="100%"></picture>
-
-### Les fonds animés
-
-Dunes est gratuit pour tout le monde. Braise, Givre et Néon, puis trois nouveaux fonds chaque mois, sont dans le Glass Club : facultatif, 6,99 $ CA par mois, sur Patreon.
-
-**L'Atelier**<br>
-Couleur, verre, taille : chaque réglage se voit en direct. Au premier lancement, l'accueil règle le dock avec toi, étape par étape.
-
-</div>
-
-<br>
-
-## Installer
-
-<a href="https://github.com/Nixouuu/glass-dock/releases/latest/download/Glass-Dock-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/2.1-bouton-telecharger-fr-sombre.svg"><img src="docs/2.1-bouton-telecharger-fr-clair.svg" alt="Télécharger pour Windows"></picture></a>
-
-1. [Télécharge Glass Dock](https://github.com/Nixouuu/glass-dock/releases/latest/download/Glass-Dock-Setup.exe).
-2. Ouvre le fichier et suis l'accueil.
-3. C'est tout : le dock te prévient quand une nouvelle version sort.
-
-> Windows peut afficher « Windows a protégé votre ordinateur » : c'est normal pour une app indépendante dont Windows ne connaît pas encore la signature. Clique **Informations complémentaires**, puis **Exécuter quand même**. Les analyses VirusTotal et l'empreinte du fichier sont dans [SECURITY.md](SECURITY.md).
-
-> **Bon à savoir.** Glass Dock by Nixouuu est gratuit et se télécharge seulement ici, sur GitHub. « GlassDock by MaMITs », sur le Microsoft Store, est une autre app, faite par une autre équipe : les deux ne sont pas liées.
->
-> *Glass Dock by Nixouuu is free and only available here on GitHub. "GlassDock by MaMITs", on the Microsoft Store, is a different app by another team: the two are not connected.*
-
-## Linux (bêta)
-
-<img src="docs/linux-centre-fr.webp" alt="Glass Dock sur Fedora KDE" width="100%">
-
-Le même dock, sur Linux. C'est une première version d'essai : il peut rester des bugs.
-
-1. [Télécharge la bêta Linux](https://github.com/Nixouuu/glass-dock/releases/download/linux-v0.1.1-beta/glass-dock-linux-0.1.1-x86_64.tar.gz) (PC 64 bits, 16 Mo).
-2. Extrais le dossier, puis double-clique sur `glass-dock`. Si KDE te pose une question, choisis **Lancer**.
-3. Rien ne se passe ? Ouvre un terminal dans le dossier et tape `sh installer.sh`.
-
-Aucun mot de passe demandé. Pour désinstaller : menu des apps, clic droit sur Glass Dock, **Désinstaller**. Pas de mise à jour automatique pour l'instant : reviens ici pour la nouvelle version, tes réglages restent.
-
-| Bureau | État |
-|---|---|
-| KDE Plasma (Wayland) | Essayé sur Fedora 45, dans une machine virtuelle. Le flou demande KWin 6.7. |
-| Hyprland, Sway, niri, Cinnamon, XFCE, MATE, COSMIC | Pas encore essayé. |
-| GNOME (Ubuntu), X11 | Pas pris en charge pour l'instant. |
-
-**Pas encore essayé sur un vrai PC :** Wi-Fi, Bluetooth, batterie, plusieurs écrans. **Pas encore prêts sous Linux :** le Glass Club, les appels et les messages du téléphone.
-
-Un problème ? Écris-nous sur [Discord](https://discord.gg/ZyQV9QTNZ7) avec le nom de ton Linux et de ton bureau.
-
-## Questions
-
-<details>
-<summary><b>Est-ce que ça touche à mes données ?</b></summary>
-<br>
-Pas de compte, pas de pub, et tes fichiers restent sur ton PC. Le dock vérifie les mises à jour sur cette page et envoie un compteur anonyme (combien de PC l'utilisent). Pour les paroles et les clips, il envoie le titre et l'artiste de la chanson (tu peux les éteindre). Pour la météo, il envoie ta position arrondie à environ 1 km, sauf si la localisation de Windows est éteinte. Tout est expliqué dans <a href="SECURITY.md">SECURITY.md</a>.
-</details>
-
-<details>
-<summary><b>Comment revenir à la barre des tâches de Windows ?</b></summary>
-<br>
-Paramètres Windows → Applications → <b>Glass Dock</b> → Désinstaller. La barre des tâches revient comme avant.
-</details>
-
-<details>
-<summary><b>Ça marche avec mes AirPods ?</b></summary>
-<br>
-Oui : connexion en un clic. Avec <a href="https://apps.microsoft.com/search?query=magicpods">MagicPods</a>, tu vois aussi la batterie de chaque écouteur et du boîtier, dans Dynamic Glass.
-</details>
-
-<details>
-<summary><b>J'utilise SteelSeries Sonar, ça marche ?</b></summary>
-<br>
-Oui : le volume et le mix Jeu, Chat, Média, Aux et Micro sont dans le centre de contrôle. Sans Sonar, c'est le volume de Windows.
-</details>
-
-<details>
-<summary><b>Et les apps en arrière-plan ?</b></summary>
-<br>
-Allume « Apps en arrière-plan » dans l'Atelier, page Dock : elles sont derrière la flèche du dock. Un clic droit ouvre le vrai menu de l'app, et Maj + clic droit celui du dock. Les apps lancées en administrateur, et quelques autres que Windows protège, gardent le menu du dock. S'il montre la ligne « Menu de l'app », elle ouvre le leur.
-</details>
-
-<details>
-<summary><b>C'est vraiment gratuit ?</b></summary>
-<br>
-Oui, et ça va le rester. Trois fonds animés de plus, puis trois nouveaux chaque mois, sont réservés au Glass Club, facultatif, à 6,99 $ CA par mois, sur Patreon. Si tu aimes Glass Dock, tu peux <a href="https://ko-fi.com/glassdock">m'offrir un café sur Ko-fi</a>.
-</details>
-
-<br>
-
-<div align="center">
-
-Une question, une idée, un bug ? Viens sur le Discord.
-
-<a href="https://discord.gg/ZyQV9QTNZ7"><img src="docs/2.1-bouton-discord-fr.svg" alt="Rejoindre le Discord"></a>
-
-[![Version](https://img.shields.io/github/v/release/Nixouuu/glass-dock?style=flat-square&label=version&color=333333&labelColor=111111)](https://github.com/Nixouuu/glass-dock/releases/latest)
-[![Téléchargements](https://img.shields.io/github/downloads/Nixouuu/glass-dock/total?style=flat-square&label=t%C3%A9l%C3%A9chargements&color=333333&labelColor=111111)](https://github.com/Nixouuu/glass-dock/releases)
-
-<sub>Fait par <b>nixouuu</b> · <a href="https://github.com/Nixouuu/glass-dock/releases">Nouveautés</a> · <a href="SECURITY.md">Sécurité</a> · <a href="https://ko-fi.com/glassdock">Soutenir</a></sub>
-</div>
+- `index.html`, `styles.css`, `app.js` — the interface.
+- `desktop/main.js`, `desktop/preload.js`, `desktop/windows.js`, `desktop/scripts/*.ps1` — Electron shell and real Windows controls.
+- `build/installer.nsi` — installer script (files, shortcuts, registry roots, uninstaller).
+- `build/make-installer.js` — build script.
+- `build/afterPack.js` — icon and version info for the app `.exe`.
+- `build/make_icon.py` — generates `build/icon.ico` and `build/icon.png`.
