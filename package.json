@@ -31,6 +31,9 @@
       "package.json"
     ],
     "asar": true,
+    "asarUnpack": [
+      "desktop/scripts/**"
+    ],
     "afterPack": "build/afterPack.js",
     "win": {
       "target": [

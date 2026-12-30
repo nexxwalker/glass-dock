@@ -1,9 +1,15 @@
 'use strict';
 
+const fs = require('fs');
 const { execFile, execFileSync } = require('child_process');
 const path = require('path');
 
-const SCRIPTS = path.join(__dirname, 'scripts');
+// In a packaged app the scripts are unpacked outside app.asar, because
+// PowerShell cannot read files from inside the asar archive.
+const unpackedScripts = path.join(process.resourcesPath || '', 'app.asar.unpacked', 'desktop', 'scripts');
+const SCRIPTS = (process.resourcesPath && fs.existsSync(unpackedScripts))
+  ? unpackedScripts
+  : path.join(__dirname, 'scripts');
 const isWin = process.platform === 'win32';
 const PS = 'powershell.exe';
 
