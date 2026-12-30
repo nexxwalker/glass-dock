@@ -1,0 +1,364 @@
+  /* ---------- Studio ---------- */
+  function buildSwatches() {
+    $('#swatches').innerHTML = WALLPAPERS.map((w) => `
+      <button class="swatch-btn${state.wallpaper === w.id ? ' selected' : ''}" data-wp="${w.id}" title="${esc(w.name)}">
+        <span class="swatch sw-${w.id}">${w.club ? '<span class="sw-badge">Club</span>' : ''}</span>
+        <span class="swatch-name">${esc(w.name)}</span>
+      </button>`).join('');
+  }
+  function syncStudio() {
+    buildSwatches();
+    $('#in-alpha').value = Math.round(state.glassAlpha * 100);
+    $('#out-alpha').textContent = Math.round(state.glassAlpha * 100) + '%';
+    $('#in-scale').value = Math.round(state.dockScale * 100);
+    $('#out-scale').textContent = Math.round(state.dockScale * 100) + '%';
+  }
+  function setWallpaper(id) {
+    state.wallpaper = id;
+    screenEl.dataset.wallpaper = id;
+    $$('.swatch-btn').forEach((b) => b.classList.toggle('selected', b.dataset.wp === id));
+  }
+  $('#swatches').addEventListener('click', (e) => {
+    const btn = e.target.closest('.swatch-btn');
+    if (!btn) return;
+    const wp = WALLPAPERS.find((w) => w.id === btn.dataset.wp);
+    if (!wp) return;
+    setWallpaper(wp.id);
+    toast(wp.club ? `${wp.name} · Glass Club preview` : `${wp.name} wallpaper`);
+  });
+  $('#in-alpha').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    state.glassAlpha = v / 100;
+    $('#out-alpha').textContent = v + '%';
+    screenEl.style.setProperty('--glass-alpha', String(state.glassAlpha));
+  });
+  $('#in-scale').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    state.dockScale = v / 100;
+    $('#out-scale').textContent = v + '%';
+    screenEl.style.setProperty('--dock-scale', String(state.dockScale));
+  });
+  $('#studio-reset').addEventListener('click', () => {
+    state.glassAlpha = 0.62;
+    state.dockScale = 1;
+    screenEl.style.setProperty('--glass-alpha', '0.62');
+    screenEl.style.setProperty('--dock-scale', '1');
+    setWallpaper('dunes');
+    syncStudio();
+    toast('Studio reset');
+  });
+  $('#studio-close').addEventListener('click', closePanels);
+
+  /* ---------- Capture ---------- */
+  async function doCapture() {
+    if (native) {
+      flash();
+      let res;
+      try { res = await native.capture(); } catch (_) { res = { ok: false, error: 'Capture failed.' }; }
+      toast(res && res.ok ? `Saved to ${res.path}` : ((res && res.error) || 'Capture failed.'));
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      flash();
+      toast('Screen capture is not available in this browser.');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    } catch (e) {
+      toast(e && e.name === 'NotAllowedError' ? 'Capture cancelled' : 'Screen capture was blocked here.');
+      return;
+    }
+    try {
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      await video.play();
+      await new Promise((r) => setTimeout(r, 160));
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Glass Dock capture ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      flash();
+      toast('Screenshot saved to Downloads');
+    } catch (_) {
+      stream.getTracks().forEach((t) => t.stop());
+      toast('Screen capture failed.');
+    }
+  }
+
+  /* ---------- Power ---------- */
+  function lockScreen() {
+    state.locked = true;
+    $('#lock-screen').hidden = false;
+    updateClock();
+  }
+  function unlockScreen() {
+    state.locked = false;
+    $('#lock-screen').hidden = true;
+  }
+  function wakeScreen() {
+    if (!state.sleeping) return;
+    state.sleeping = false;
+    $('#sleep-screen').hidden = true;
+    applyAudioState();
+  }
+  function showOffScreen(title, hint, showPower) {
+    state.sleeping = true;
+    applyAudioState();
+    const off = $('#off-screen');
+    off.hidden = false;
+    off.querySelector('.ov-big').textContent = title;
+    off.querySelector('.ov-hint').textContent = hint;
+    $('#power-on').style.visibility = showPower ? 'visible' : 'hidden';
+  }
+  async function powerAction(action) {
+    if (native) {
+      let res;
+      try { res = await native.power(action); } catch (_) { res = { ok: false, error: 'Power action failed.' }; }
+      if (!res || !res.ok) toast((res && res.error) || 'Power action failed.');
+      return;
+    }
+    if (action === 'lock') {
+      lockScreen();
+    } else if (action === 'sleep') {
+      state.sleeping = true;
+      applyAudioState();
+      $('#sleep-screen').hidden = false;
+    } else if (action === 'restart') {
+      showOffScreen('Restarting…', '', false);
+      setTimeout(() => window.location.reload(), 800);
+    } else if (action === 'shutdown') {
+      showOffScreen('Glass Dock is off', 'Press the power button to turn it on', true);
+    }
+  }
+  $('#lock-screen').addEventListener('click', unlockScreen);
+  $('#sleep-screen').addEventListener('click', wakeScreen);
+  $('#power-on').addEventListener('click', () => window.location.reload());
+
+  /* ---------- Desktop mode and native shell ---------- */
+  function updateModeRow() {
+    const note = $('#mode-note');
+    const btn = $('#mode-btn');
+    if (!note || !btn) return;
+    if (native) {
+      note.textContent = nativeOverlay ? 'Desktop shell active: taskbar hidden, controls are real.' : 'Desktop app active.';
+      btn.textContent = 'Quit Glass Dock';
+      btn.dataset.mode = 'quit';
+    } else {
+      const fs = !!document.fullscreenElement;
+      note.textContent = fs ? 'Fullscreen is on: browser bar and Windows taskbar are hidden.' : 'Fullscreen hides the browser bar and the Windows taskbar.';
+      btn.textContent = fs ? 'Exit fullscreen' : 'Fullscreen';
+      btn.dataset.mode = 'fullscreen';
+    }
+  }
+  $('#mode-btn').addEventListener('click', async () => {
+    if (native) { native.quit(); return; }
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch (_) { toast('Fullscreen is not allowed here.'); }
+  });
+  document.addEventListener('fullscreenchange', updateModeRow);
+
+  function updateAutostartUI() {
+    const row = $('#autostart-row');
+    const btn = $('#autostart-btn');
+    if (!row || !btn) return;
+    row.hidden = !native;
+    btn.textContent = state.autostart ? 'On' : 'Off';
+    btn.setAttribute('aria-pressed', String(state.autostart));
+    btn.disabled = !native || typeof native.autostart !== 'function';
+  }
+  $('#autostart-btn').addEventListener('click', async () => {
+    if (!native || typeof native.autostart !== 'function') return;
+    let res;
+    try { res = await native.autostart(!state.autostart); } catch (_) { res = { ok: false, error: 'Could not change startup.' }; }
+    if (!res || !res.ok) { toast((res && res.error) || 'Could not change startup.'); return; }
+    state.autostart = !!res.enabled;
+    updateAutostartUI();
+    toast(state.autostart ? 'Glass Dock will start with Windows' : 'Glass Dock will not start with Windows');
+  });
+
+  async function initNative() {
+    if (!native) return;
+    let info = null;
+    try { info = await native.getStatus(); } catch (_) { info = null; }
+    if (info) {
+      if (info.wifi) {
+        state.wifiAvailable = !!info.wifi.available;
+        state.wifi = !!info.wifi.on;
+        state.ssid = info.wifi.ssid || '';
+        state.wifiName = info.wifi.name || '';
+      }
+      if (info.bluetooth) {
+        state.btAvailable = !!info.bluetooth.available;
+        state.bluetooth = !!info.bluetooth.on;
+      }
+      if (info.volume) {
+        state.volume = Math.max(0, Math.min(100, Number(info.volume.volume)));
+        state.muted = !!info.volume.muted;
+      }
+      if (info.brightness && info.brightness.available) {
+        state.nativeBrightness = true;
+        state.brightness = Math.max(0, Math.min(100, Number(info.brightness.value)));
+      }
+    }
+    try {
+      if (typeof native.autostart === 'function') {
+        const a = await native.autostart();
+        if (a && a.ok) state.autostart = !!a.enabled;
+      }
+    } catch (_) { /* ignore */ }
+    renderDock();
+    syncControl();
+    updateVolumeIcon();
+    applyAudioState();
+    updateModeRow();
+    updateAutostartUI();
+  }
+
+  /* ---------- Quick search ---------- */
+  const qsEl = $('#quick-search');
+  const qsInput = $('#qs-input');
+  const qsResults = $('#qs-results');
+  let qsItems = [];
+  let qsIndex = 0;
+
+  function allQuickItems() {
+    const base = APPS.map((a) => ({ type: 'app', id: a.id, name: a.name }));
+    return base.concat([
+      { type: 'panel', id: 'studio', name: 'The Studio', mini: 'i-sliders' },
+      { type: 'panel', id: 'control', name: 'Control Center', mini: 'i-sliders' },
+      { type: 'panel', id: 'calendar', name: 'Calendar', mini: 'i-calendar' },
+      { type: 'panel', id: 'launcher', name: 'All apps', mini: 'i-search' },
+    ]);
+  }
+  function quickIcon(item) {
+    if (item.type === 'app') return appIcon(item.id);
+    return `<span class="mini-tile">${icon(item.mini)}</span>`;
+  }
+  function renderQuick(query) {
+    const q = query.trim().toLowerCase();
+    qsItems = allQuickItems().filter((it) => it.name.toLowerCase().includes(q));
+    qsIndex = 0;
+    qsResults.innerHTML = qsItems.length
+      ? qsItems.map((it, i) => `<button class="qs-item${i === 0 ? ' active' : ''}" data-qi="${i}"><span class="qs-icon">${quickIcon(it)}</span><span class="qs-name">${esc(it.name)}</span><span class="qs-kind">${it.type === 'app' ? 'App' : 'Panel'}</span></button>`).join('')
+      : `<div class="qs-empty">No result for “${esc(query.trim())}”</div>`;
+  }
+  function highlightQuick() {
+    $$('.qs-item', qsResults).forEach((el, i) => el.classList.toggle('active', i === qsIndex));
+    const active = $$('.qs-item', qsResults)[qsIndex];
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  }
+  function openQuick() {
+    closePanels();
+    qsEl.hidden = false;
+    qsInput.value = '';
+    renderQuick('');
+    setTimeout(() => qsInput.focus(), 20);
+  }
+  function closeQuick() { qsEl.hidden = true; }
+  function toggleQuick() { if (qsEl.hidden) openQuick(); else closeQuick(); }
+  function openQuickItem(it) {
+    if (!it) return;
+    closeQuick();
+    if (it.type === 'app') launchApp(it.id);
+    else showPanel(it.id);
+  }
+  qsInput.addEventListener('input', (e) => renderQuick(e.target.value));
+  qsResults.addEventListener('click', (e) => {
+    const btn = e.target.closest('.qs-item');
+    if (!btn) return;
+    openQuickItem(qsItems[Number(btn.dataset.qi)]);
+  });
+  qsEl.addEventListener('pointerdown', (e) => { if (e.target === qsEl) closeQuick(); });
+
+  document.addEventListener('keydown', (e) => {
+    const key = (e.key || '').toLowerCase();
+    if (state.locked) {
+      if (key === 'enter' || key === 'escape' || key === ' ') { e.preventDefault(); unlockScreen(); }
+      return;
+    }
+    if (state.sleeping) {
+      if ($('#off-screen').hidden) { e.preventDefault(); wakeScreen(); }
+      return;
+    }
+    if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && key === 'k')) {
+      e.preventDefault();
+      toggleQuick();
+      return;
+    }
+    if (key === 'escape') {
+      if (!qsEl.hidden) closeQuick();
+      else if (state.openPanel) closePanels();
+      return;
+    }
+    if (!qsEl.hidden) {
+      if (key === 'arrowdown') { e.preventDefault(); if (qsItems.length) { qsIndex = (qsIndex + 1) % qsItems.length; highlightQuick(); } }
+      else if (key === 'arrowup') { e.preventDefault(); if (qsItems.length) { qsIndex = (qsIndex - 1 + qsItems.length) % qsItems.length; highlightQuick(); } }
+      else if (key === 'enter') { e.preventDefault(); openQuickItem(qsItems[qsIndex]); }
+    }
+  });
+
+  /* ---------- Tick ---------- */
+  function tick() {
+    updateClock();
+    if (state.sleeping) return;
+    if (state.playing) {
+      const t = TRACKS[state.track];
+      state.progress += 1;
+      if (state.progress >= t.dur) {
+        state.track = (state.track + 1) % TRACKS.length;
+        state.progress = 0;
+        resetAudioPattern();
+        applyAudioState();
+        renderTrack();
+        const nt = TRACKS[state.track];
+        toast(`${nt.title} — ${nt.artist}`);
+      } else updateProgressUI();
+    }
+  }
+
+  /* ---------- Init ---------- */
+  renderDock();
+  renderTrack();
+  syncControl();
+  setWallpaper('dunes');
+  updateClock();
+  if (!native && navigator.onLine === false) state.wifi = false;
+  window.addEventListener('online', () => { if (!native) { state.wifi = true; renderDock(); syncControl(); } });
+  window.addEventListener('offline', () => { if (!native) { state.wifi = false; renderDock(); syncControl(); } });
+  window.addEventListener('pointerdown', () => ensureAudio(), true);
+  window.addEventListener('keydown', () => ensureAudio(), true);
+  if (native) {
+    if (typeof native.onQuickSearch === 'function') native.onQuickSearch(() => toggleQuick());
+    initNative();
+  }
+  if (nativeOverlay) {
+    let lastInteractive = null;
+    window.addEventListener('pointermove', (e) => {
+      const t = e.target;
+      const interactive = !!(t && t.closest && t.closest('#dock-wrap, #dynamic-glass, .panel:not([hidden]), #quick-search:not([hidden]), .screen-overlay:not([hidden])'));
+      if (interactive !== lastInteractive) {
+        lastInteractive = interactive;
+        try { native.setInteractive(interactive); } catch (_) { /* ignore */ }
+      }
+    }, true);
+  }
+  updateModeRow();
+  updateAutostartUI();
+  setInterval(tick, 1000);
+})();
