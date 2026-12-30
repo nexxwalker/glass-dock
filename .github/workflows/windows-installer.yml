@@ -1,0 +1,163 @@
+name: Windows installer
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate icons
+        run: |
+          python -m pip install --quiet pillow
+          python build/make_icon.py
+
+      - name: Build Glass-Dock-Setup.exe
+        run: npm run dist
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Glass-Dock-Setup
+          path: dist/Glass-Dock-Setup.exe
+          if-no-files-found: error
+
+      - name: Silent install, check keys and shortcuts, silent uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $setup = (Resolve-Path 'dist\Glass-Dock-Setup.exe').Path
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Glass Dock'
+          $app = Join-Path $dir 'Glass Dock.exe'
+          $uninstaller = Join-Path $dir 'Uninstall Glass Dock.exe'
+          $appPaths = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\Glass Dock.exe'
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\app.glassdock.desktop'
+          $startLnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Glass Dock.lnk'
+          $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Glass Dock.lnk'
+
+          function Assert($Condition, $Message) {
+            if (-not $Condition) { throw "Check failed: $Message" }
+            Write-Host "OK: $Message"
+          }
+
+          function Get-Reg($Key, $Name) {
+            if (-not (Test-Path -LiteralPath $Key)) { return $null }
+            if ($Name -eq '(default)') {
+              return (Get-ItemProperty -LiteralPath $Key -Name '(default)' -ErrorAction SilentlyContinue).'(default)'
+            }
+            return (Get-ItemProperty -LiteralPath $Key -Name $Name -ErrorAction SilentlyContinue).$Name
+          }
+
+          function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$What) {
+            $deadline = (Get-Date).AddSeconds($Seconds)
+            while ((Get-Date) -lt $deadline) {
+              if (& $Condition) { return }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "Timed out waiting for $What"
+          }
+
+          function Check-Shortcut($Path) {
+            Assert (Test-Path -LiteralPath $Path) "shortcut exists: $Path"
+            $shell = New-Object -ComObject WScript.Shell
+            $link = $shell.CreateShortcut($Path)
+            Assert ($link.TargetPath -eq $app) "shortcut points to Glass Dock.exe: $Path"
+          }
+
+          Write-Host '== Install silently =='
+          $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          Assert ($p.ExitCode -eq 0) "setup exited with code 0 (got $($p.ExitCode))"
+          Wait-Until { Test-Path -LiteralPath $uninstaller } 30 'installer files'
+
+          Write-Host '== Check installed files =='
+          Assert (Test-Path -LiteralPath $app) 'Glass Dock.exe is installed'
+          Assert (Test-Path -LiteralPath (Join-Path $dir 'resources\app.asar')) 'resources\app.asar is installed'
+          Assert (Test-Path -LiteralPath $uninstaller) 'Uninstall Glass Dock.exe is installed'
+
+          Write-Host '== Check registry keys =='
+          Assert ((Get-Reg $appPaths '(default)') -eq $app) 'App Paths default value = app exe'
+          Assert ((Get-Reg $appPaths 'Path') -eq $dir) 'App Paths Path = install folder'
+          Assert ((Get-Reg $runKey 'Glass Dock') -eq "`"$app`" --autostart") 'Run value starts Glass Dock with --autostart'
+          Assert ((Get-Reg $uninstallKey 'DisplayName') -eq 'Glass Dock') 'Uninstall DisplayName'
+          Assert ((Get-Reg $uninstallKey 'DisplayVersion') -eq '1.0.0') 'Uninstall DisplayVersion'
+          Assert ((Get-Reg $uninstallKey 'Publisher') -eq 'Glass Dock') 'Uninstall Publisher'
+          Assert ((Get-Reg $uninstallKey 'InstallLocation') -eq $dir) 'Uninstall InstallLocation'
+          Assert ((Get-Reg $uninstallKey 'DisplayIcon') -eq "$app,0") 'Uninstall DisplayIcon'
+          Assert ((Get-Reg $uninstallKey 'UninstallString') -eq "`"$uninstaller`"") 'UninstallString'
+          Assert ((Get-Reg $uninstallKey 'QuietUninstallString') -eq "`"$uninstaller`" /S") 'QuietUninstallString'
+          Assert ((Get-Reg $uninstallKey 'NoModify') -eq 1) 'Uninstall NoModify = 1'
+          Assert ((Get-Reg $uninstallKey 'NoRepair') -eq 1) 'Uninstall NoRepair = 1'
+
+          Write-Host '== Check shortcuts =='
+          Check-Shortcut $startLnk
+          Check-Shortcut $desktopLnk
+
+          Write-Host '== Uninstall silently =='
+          $p = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          Assert ($p.ExitCode -eq 0) "uninstaller exited with code 0 (got $($p.ExitCode))"
+          Wait-Until { -not (Test-Path -LiteralPath $dir) } 60 'install folder removal'
+
+          Write-Host '== Check removal =='
+          Assert (-not (Test-Path -LiteralPath $dir)) 'install folder is removed'
+          Assert (-not (Test-Path -LiteralPath $startLnk)) 'Start Menu shortcut is removed'
+          Assert (-not (Test-Path -LiteralPath $desktopLnk)) 'Desktop shortcut is removed'
+          Assert (-not (Test-Path -LiteralPath $appPaths)) 'App Paths key is removed'
+          Assert ($null -eq (Get-Reg $runKey 'Glass Dock')) 'Run value is removed'
+          Assert (-not (Test-Path -LiteralPath $uninstallKey)) 'Uninstall key is removed'
+          Assert (-not (Test-Path -LiteralPath (Join-Path $env:APPDATA 'Glass Dock'))) 'roaming app data is removed'
+          Assert (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Glass Dock'))) 'local app data is removed'
+
+          Write-Host 'All installer checks passed.'
+
+      - name: Show state on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Glass Dock'
+          Write-Host '--- install folder ---'
+          if (Test-Path -LiteralPath $dir) {
+            Get-ChildItem -LiteralPath $dir | Select-Object -First 12 | Format-Table Name, Length
+          } else {
+            Write-Host 'not present'
+          }
+          Write-Host '--- registry: App Paths ---'
+          reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\Glass Dock.exe' 2>&1
+          Write-Host '--- registry: Uninstall ---'
+          reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\app.glassdock.desktop' 2>&1
+          Write-Host '--- registry: Run ---'
+          reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v 'Glass Dock' 2>&1
+          Write-Host '--- shortcuts ---'
+          $links = @(
+            (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Glass Dock.lnk'),
+            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Glass Dock.lnk')
+          )
+          foreach ($link in $links) {
+            Write-Host "$link : $(Test-Path -LiteralPath $link)"
+          }
+          exit 0
